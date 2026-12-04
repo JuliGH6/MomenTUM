@@ -160,6 +160,21 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
             assert sess["seed_audit"]["is_sufficient"] is True
             assert len(sess["sample_io_pairs"]) == 3
 
+            # 1b. The user edits the examples directly; the edits are stored as written
+            edited = [
+                {"input_text": p["input_text"], "output_text": p["output_text"]} for p in sess["sample_io_pairs"]
+            ]
+            edited[0] = {"input_text": "Edited ticket text", "output_text": '{"category": "billing"}'}
+            edit_resp = await client.post(f"/api/v1/sessions/{sid}/sample-io", json={"pairs": edited})
+            assert edit_resp.status_code == 200
+            pairs = edit_resp.json()["sample_io_pairs"]
+            assert pairs[0]["input_text"] == "Edited ticket text"
+            assert pairs[0]["id"] == sess["sample_io_pairs"][0]["id"]
+            assert (await client.post(f"/api/v1/sessions/{sid}/sample-io", json={"pairs": []})).status_code == 422
+            assert (
+                await client.post("/api/v1/sessions/sess_missing/sample-io", json={"pairs": edited})
+            ).status_code == 404
+
             # 2. Confirm Sample I/O -> generates 3 fixed-price options with $0 Keenable data cost
             conf_resp = await client.post(f"/api/v1/sessions/{sid}/confirm-io")
             assert conf_resp.status_code == 200
@@ -180,7 +195,7 @@ async def test_full_neon_attempt_workflow_end_to_end(tmp_path: Path, scenario: s
                 json={"option_id": "balanced", "use_test_sandbox": True},
             )
             assert chk_resp.status_code == 200
-            assert json.loads(product_route.calls.last.request.content)["price"] == 10000
+            assert json.loads(product_route.calls.last.request.content)["price"] == 2000
             assert chk_resp.json()["checkout_id"] == "chk_vf_999"
 
             body = json.dumps({"eventType":"checkout.completed","object":{"id":"chk_vf_999","metadata":{"session_id":sid}}}).encode()

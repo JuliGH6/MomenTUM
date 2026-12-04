@@ -1,6 +1,6 @@
 # Deploy the working Boat backend
 
-The verified deployment on 4 December 2026 uses branch `feature/pipeline-optimization`. Boat runs FastAPI and keeps the sessions, checkout records and model ZIPs. Cloudflare Pages serves the customer-facing wizard. Updating the backend alone requires no Pages deployment.
+The verified deployment on 4 December 2026 uses branch `feature/pipeline-optimization` as its baseline. For live-only checkout deploy `realpayments`. Boat runs FastAPI and keeps the sessions, checkout records and model ZIPs. Cloudflare Pages serves the customer-facing wizard. Updating the backend alone requires no Pages deployment.
 
 | Setting | Verified value |
 | --- | --- |
@@ -14,7 +14,7 @@ The verified deployment on 4 December 2026 uses branch `feature/pipeline-optimiz
 
 ## 1. Check the existing service
 
-Connect to the **existing sandbox** using your Boat account. Run the shell commands below inside that sandbox. The repository's `scripts/deploy_boat.py` creates a fresh sandbox, currently defaults to `main`, and reserves a different public host. Use that script only when deliberately creating a separate environment.
+Connect to the **existing sandbox** using your Boat account. Run the shell commands below inside that sandbox. The repository's `scripts/deploy_boat.py` creates a fresh sandbox, on this branch defaults to `realpayments`, and reserves a different public host. Use that script only when deliberately creating a separate environment.
 
 ```sh
 curl -fsS http://127.0.0.1:8000/health
@@ -38,7 +38,7 @@ Use the full commit SHA reviewed on GitHub. These commands create a separate dep
 set -eu
 umask 077
 base=/home/user/MomenTUM
-git -C "$base" fetch origin refs/heads/feature/pipeline-optimization
+git -C "$base" fetch origin refs/heads/realpayments
 revision=$(git -C "$base" rev-parse FETCH_HEAD)
 echo "Verify this SHA against the intended GitHub commit: $revision"
 release="/home/user/MomenTUM-deploy-$revision"
@@ -57,7 +57,7 @@ The shared virtual environment applies to this snapshot. If dependencies change,
 
 ## 3. Preserve configuration and switch releases
 
-The working process has configuration in **three** places: its inherited environment, the file passed to Uvicorn's `--env-file`, and the active working directory's `.env` loaded by application settings. In the verified release the two files are different. Keep the existing env-file path accessible and copy the working directory's private file with mode 0600. Preserve provider credentials for Verda, Keenable, Hugging Face and Creem, including the separate Creem sandbox checkout key. The deployed Keenable client requires its API key. Keep secrets out of Git and terminal output.
+The working process has configuration in **three** places: its inherited environment, the file passed to Uvicorn's `--env-file`, and the active working directory's `.env` loaded by application settings. In the verified release the two files are different. Keep the existing env-file path accessible and copy the working directory's private file with mode 0600. Preserve provider credentials for Verda, Keenable, Hugging Face and Creem. Set CREEM_API_KEY and CREEM_WEBHOOK_SECRET from the production Creem store. The deployed Keenable client requires its API key. Keep secrets out of Git and terminal output.
 
 Run this after the idle check, in the shell with `release` exported. It captures the actual invocation, backs up SQLite, checks the candidate's imports, starts it with the same configuration, and restores the previous process if the new one fails its health check.
 
@@ -143,14 +143,20 @@ curl -fsS https://momentum-bp6.pages.dev/ | grep api-origin
 curl -fsS -r 0-3 "$api/api/v1/runs/run_fbe8c04bda/download" | od -An -tx1
 ```
 
-The verified archive begins with `50 4b 03 04`. For checkout testing, select Creem test checkout and verify that the return goes to Pages. GPU callbacks and ZIP downloads use the Boat origin. Download-only training uses the GPU's local disk and uploads the ZIP to Boat. Hosted delivery also needs a valid Verda shared filesystem. A Verda storage quota error at instance creation can still occur for a boot disk even on download-only runs.
+The verified archive begins with `50 4b 03 04`. To check the payment handoff, open a live checkout and verify the product and price before payment. Completing checkout charges the customer. GPU callbacks and ZIP downloads use the Boat origin. Download-only training uses the GPU's local disk and uploads the ZIP to Boat. Hosted delivery also needs a valid Verda shared filesystem. A Verda storage quota error at instance creation can still occur for a boot disk even on download-only runs.
 
 ## Cloudflare frontend
 
-`frontend/` is the wizard served directly by Boat. `deploy/pages/` contains the separate assets verified against the public Cloudflare deployment, including the API origin and the progress polling fallback. To publish those assets when intentionally updating the frontend, run the following from the repository root with the project's authenticated Wrangler CLI:
+Boat serves the MomenTUM site (`frontend/site.html` and `frontend/site/`) at `/`. The previous wizard is still at `/wizard` and the Studio at `/studio`. `deploy/pages/` holds the copy for the separate Cloudflare origin: `index.html` is the site with the API origin meta tag, `static/site/` holds its assets, and `wizard.html` is the previous wizard. Rebuild it after editing the site:
 
 ```sh
-npx wrangler pages deploy deploy/pages --project-name momentum-bp6 --branch "${PAGES_PRODUCTION_BRANCH:?Set the production branch from the Pages dashboard}"
+python scripts/build_site.py --pages https://box-node-aa26a7fc03dc05ec-8000.on.boat.dev
 ```
 
-Set PAGES_PRODUCTION_BRANCH to the Pages project's configured production branch. For a different sandbox, update the API origin in the Pages HTML, set the backend's public and frontend origins, and check checkout return, webhook and GPU callback destinations before accepting traffic.
+To publish those assets when intentionally updating the frontend, run the following from the repository root with the project's authenticated Wrangler CLI:
+
+```sh
+npx wrangler pages deploy deploy/pages --project-name momentum --branch main
+```
+
+The Cloudflare project is named `momentum` and uses `main` as its production deployment label. For a different sandbox, update the API origin in the Pages HTML, set the backend's public and frontend origins, and check checkout return, webhook and GPU callback destinations before accepting traffic.

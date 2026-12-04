@@ -13,6 +13,7 @@ from app.schemas import (
     PlanningSession,
     SessionChatRequest,
     SessionCheckoutRequest,
+    UpdateSampleIORequest,
 )
 from app.storage import RunStore
 
@@ -88,6 +89,23 @@ async def confirm_sample_io(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.post("/{session_id}/sample-io", response_model=PlanningSession)
+async def update_sample_io(
+    session_id: str,
+    payload: UpdateSampleIORequest,
+    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
+) -> PlanningSession:
+    """Save sample Input -> Output pairs edited directly by the user."""
+    try:
+        return await orchestrator.update_sample_io(
+            session_id, [(p.input_text, p.output_text) for p in payload.pairs]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/{session_id}/checkout", response_model=PlanningSession)
 async def create_creem_checkout_for_option(
     session_id: str,
@@ -157,32 +175,5 @@ async def check_monthly_subscription_status(
         return await orchestrator.verify_subscription_and_mark_active(session_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except CreemError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
-
-
-@router.post("/{session_id}/sandbox-confirm", response_model=PlanningSession)
-async def confirm_test_sandbox_payment(
-    session_id: str,
-    kind: str = "training",
-    store: RunStore = Depends(get_store),
-    orchestrator: VerdaForgeOrchestrator = Depends(get_orchestrator),
-) -> PlanningSession:
-    """Simulate checkout.completed strictly for test_sandbox checkouts during interactive UI testing."""
-    session = await store.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found.")
-    mode = session.subscription_creem_mode if kind == "subscription" else session.creem_mode
-    if mode != "test_sandbox":
-        raise HTTPException(
-            status_code=403,
-            detail="Sandbox confirmation is only permitted when creem_mode is 'test_sandbox'.",
-        )
-    try:
-        if kind == "subscription":
-            return await orchestrator.verify_subscription_and_mark_active(session_id)
-        return await orchestrator.verify_checkout_and_mark_paid(session_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except CreemError as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc

@@ -49,10 +49,21 @@ class SessionChatRequest(BaseModel):
     confirm_io: bool = False
 
 
+class EditedSampleIO(BaseModel):
+    input_text: str = Field(..., min_length=1, max_length=8000)
+    output_text: str = Field(..., min_length=1, max_length=8000)
+
+
+class UpdateSampleIORequest(BaseModel):
+    """Sample Input -> Output pairs edited by the user; replaces the session's pairs as written."""
+
+    pairs: list[EditedSampleIO] = Field(..., min_length=1, max_length=8)
+
+
 class SessionCheckoutRequest(BaseModel):
     option_id: Literal["lean", "balanced", "max_accuracy"]
     customer_email: str | None = Field(default=None, max_length=180)
-    use_test_sandbox: bool = False
+    use_test_sandbox: Literal[False] = False
     delivery_mode: Literal["download", "hosted"] | None = None
     include_monthly_subscription: bool = False
 
@@ -60,7 +71,7 @@ class SessionCheckoutRequest(BaseModel):
 class CreateSubscriptionRequest(BaseModel):
     option_id: Literal["lean", "balanced", "max_accuracy"] | None = None
     customer_email: str | None = Field(default=None, max_length=180)
-    use_test_sandbox: bool = False
+    use_test_sandbox: Literal[False] = False
 
 
 class DeployRequest(BaseModel):
