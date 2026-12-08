@@ -1,6 +1,17 @@
-# MomenTUM
+# MomenTUM — hackathon submission
 
-MomenTUM turns a task description and example inputs and outputs into a fine-tuned small language model. This README covers the `new-site-frontend-test-payment-and-API` branch. It combines the new website, Creem test checkout and a prepaid training API. Customers receive a downloadable model ZIP. Managed model hosting is marked **coming soon**.
+We built MomenTUM for a hackathon to answer a practical question: can someone turn a recurring task into a small, downloadable language model by showing a few examples? A user describes the job, reviews what the model should produce, chooses a training plan and downloads the trained adapter. The same training pipeline is available to software clients through a prepaid API.
+
+**For judges and first-time visitors:** start the app using [Run locally](#run-locally), open [the browser demo](http://127.0.0.1:8000/?demo=1), and follow the brief through to delivery. The demo uses fixtures and needs no provider credentials. To exercise the integrations, use the ordinary homepage with a configured backend. Creem checkout on this submission uses test payments. Verda training on the connected path uses real compute.
+
+| Submission | What to open |
+| --- | --- |
+| Final hackathon submission | `main` contains the new website, test checkout, download workflow and Creem Marketplace buyer API. |
+| Day 1 submission | [day-1-submission](https://github.com/JuliGH6/MomenTUM/tree/day-1-submission) preserves the original Neon attempt at its submitted revision. |
+
+## Example walkthrough
+
+Suppose a returns desk wants to route customer emails. Give the app a task such as “Read a refund request and return its intent and urgency as JSON.” Supply an example like `My order arrived broken` → `{"intent":"damaged_item","urgency":"high"}`. Review the proposed examples before checkout: a consistent set of labels and an exact output format give the trainer and evaluator a concrete task. Once training completes, download the ZIP and use its model card to identify the base model for inference.
 
 ## Choose a workflow
 
@@ -33,6 +44,35 @@ Open [the local demo](http://127.0.0.1:8000/?demo=1) for a walkthrough, [the loc
 3. **Curate.** The backend gathers task-relevant examples from configured sources including Keenable and Hugging Face, then validates their format. The progress log shows whether a delay occurred during collection, GPU provisioning or training.
 4. **Train.** The backend orchestrates a Verda GPU worker. The worker reports progress to the public backend and uploads the trained artifact. A test payment can therefore incur real infrastructure costs.
 5. **Deliver.** The website offers the ZIP when the archive is ready. API clients poll their job and fetch its download URL using the same bearer key. Boat serves the archive independently of the GPU's local working directory.
+
+## What the ZIP contains
+
+Training uses LoRA, which learns a compact adapter for a base language model. Extract the archive and read `MODEL_CARD.md` for the base model ID. Load that base model with a PEFT-compatible runtime, then load the extracted `adapter/` directory onto it. Distribute the adapter together with the information needed to identify its base model.
+
+| Inside the task directory | Purpose |
+| --- | --- |
+| `adapter/adapter_config.json` | PEFT configuration describing how to apply the LoRA adapter. |
+| `adapter/adapter_model.safetensors` | Trained adapter weights. The base weights are obtained separately. |
+| `MODEL_CARD.md` and `train_slm.py` | Task title, base model ID and the training script packaged for the run. |
+| `dataset/train.jsonl` and `dataset/val.jsonl` | Training and validation splits, included when available. Review their contents before sharing an archive containing customer examples. |
+
+The orchestrator allows at most two training attempts per run. A missed evaluation target can trigger one more attempt. After the last attempt, completed training with a readable artifact produces a download even if the target was missed. A missing upload or an interrupted worker requires recovery. The progress percentage describes pipeline completion rather than model accuracy.
+
+## Architecture and state
+
+The browser talks to FastAPI on Boat. FastAPI coordinates the providers, records sessions and runs in SQLite, and serves archives from the runs directory. Cloudflare Pages is an optional static frontend for the same backend. Verda Inference supplies the planning model, Keenable and Hugging Face supply source material, and a separate Verda GPU worker performs fine-tuning. The worker fetches its data from Boat and sends telemetry and its finished archive back there.
+
+| Interface | Role in the connected flow |
+| --- | --- |
+| `/api/v1/sessions` | Website session creation, example review, plan selection, checkout creation and checkout status. |
+| `/api/v1/sessions/{session_id}/start` | Starts a website training run after checkout. |
+| `/api/v1/runs/{run_id}/stream` | Server-sent progress events for the UI. The corresponding run endpoint supplies a status snapshot. |
+| `/api/v1/runs/{run_id}/download` | Website model archive. Marketplace clients use their authenticated job download route instead. |
+| `/api/v1/billing/webhook` | Signed Creem notifications, including Marketplace grants. |
+| `/v1/me`, `/v1/train`, `/v1/jobs/…` | Buyer account, prepaid submission, job polling and authenticated downloads. |
+| `/docs`, `/openapi.json` | Interactive and machine-readable contracts for the running revision. |
+
+The website offers downloads. Managed hosting is marked **coming soon**. The repository also contains experimental hosting and macOS export code. The optional Mac release workflow has its own signing, model qualification and offline acceptance requirements. [Backend delivery notes](docs/backend-delivery.md)
 
 ## Configuration
 
@@ -104,9 +144,11 @@ For a **fresh Boat instance**, configure the local deployment environment and en
 
 ```sh
 .venv/bin/python scripts/deploy_boat.py \
-  --branch new-site-frontend-test-payment-and-API \
+  --branch main \
   --name momentum-newsite-test-api --port 8000 --ttl 14400
 ```
+
+Pass `--branch main` explicitly. The deploy script and historical runbook still reference the former branch name. For existing-instance updates, fetch `refs/heads/main` when following the runbook.
 
 For an **existing working instance**, use its own sandbox ID, public origin, active configuration and persistent data paths. Check for active runs and queued work before restarting. The deployment runbook covers staging an exact revision, preserving the process environment and private files, backing up SQLite, checking health and rolling back. Its baseline table and example public URLs refer to an older deployment. [Boat deployment runbook](docs/boat-deployment.md)
 
